@@ -74,6 +74,18 @@ Add any free key to `.env` (e.g. `GROQ_API_KEY=...`) or run `ollama pull qwen2.5
 
 **Working-directory behaviour:** the launchers locate `agent.py` relative to their own file, but they do not change your current directory. Commands and file operations therefore continue to use the directory from which you launched Open Co-Work.
 
+
+### Install as a command (optional)
+
+From a cloned checkout, install the project into the active virtual environment:
+
+```bash
+pip install .
+cowork --help
+```
+
+Optional features can be installed with `pip install '.[postgres]'` for PostgreSQL memory or `pip install '.[aws]'` for boto3. The installed command stores user data under the platform's user data directory unless `OPEN_COWORK_DATA_DIR` is set. The existing `cowork` and `chat.sh` launchers continue to work from a source checkout.
+
 ## Features
 
 Run inside the REPL, or one-shot: `python agent.py "docker ps"`. Add `--dry-run` to preview.
@@ -123,7 +135,48 @@ Run inside the REPL, or one-shot: `python agent.py "docker ps"`. Add `--dry-run`
 ### Chat / plan actions
 - `chat: how does a blue/green deploy work?` (or any question needing no tool) talks without tools.
 - `plan: deploy my app` -> the LLM writes a numbered plan of real tool calls -> you confirm -> steps run one by one with progress; a failed step asks whether to continue.
-- Workspace memory (`.open-cowork/memory.json`): current project dir, last repo, last deploy.
+- Workspace memory defaults to a local JSON file. Optional PostgreSQL mode shares state and activity history across concurrent sessions.
+
+### Persistent and shared memory
+
+The default backend is a local JSON file in Open Co-Work's data directory. It requires no database and no extra package. This is the simplest option for one local agent session.
+
+For multiple concurrent sessions, use PostgreSQL. Its state is stored as independent namespace/key rows with atomic PostgreSQL UPSERTs. Tool and note activity is append-only, so simultaneous sessions do not overwrite each other's event history. Updates to the same singleton key (for example, `cwd` or `last_deploy`) intentionally use last-committed-write-wins semantics; unrelated keys and history events are preserved.
+
+Install the optional driver and start the local database:
+
+```bash
+pip install '.[postgres]'
+cp .env.example .env
+# Set POSTGRES_PASSWORD to a strong random hex value in .env first.
+docker compose -f docker-compose.memory.yml up -d
+```
+
+Set these values in `.env`. The password must match the Compose `POSTGRES_PASSWORD` value. Use a long random hex value (for example, generated with `openssl rand -hex 24`) so it does not need URL escaping:
+
+```dotenv
+MEMORY_BACKEND=postgres
+POSTGRES_PASSWORD=replace-with-a-random-hex-password
+MEMORY_DATABASE_URL=postgresql://opencowork:replace-with-a-random-hex-password@localhost:5433/opencowork
+MEMORY_NAMESPACE=my-workspace
+```
+
+Use the same database URL and namespace in every session that should share memory. Use a different namespace for unrelated workspaces sharing one database. The database port is bound to localhost only. The application creates or migrates its tables automatically. If PostgreSQL is unavailable at startup, Open Co-Work warns and falls back to JSON rather than refusing to start.
+
+Stop PostgreSQL without deleting stored data:
+
+```bash
+docker compose -f docker-compose.memory.yml down
+```
+
+Delete the database and its volume only when you intentionally want to erase its stored memory:
+
+```bash
+docker compose -f docker-compose.memory.yml down -v
+```
+
+History is retained up to approximately 1,000 events per event type and namespace. JSON mode remains local and is not intended for safe multi-process shared writes.
+
 
 ## LLM Providers
 
@@ -172,6 +225,10 @@ Everything is optional. Full list in [`.env.example`](.env.example).
 | `<PROVIDER>_MODEL` | | pin a model, e.g. `GROQ_MODEL`, `OLLAMA_MODEL` |
 | `OLLAMA_HOST`, `LMSTUDIO_BASE_URL` | localhost defaults | local endpoints |
 | `OPENROUTER_ALLOW_PAID` | `false` | allow non-free OpenRouter models |
+| `MEMORY_BACKEND` | `json` | `json` for local memory or `postgres` for shared memory |
+| `MEMORY_DATABASE_URL` | | PostgreSQL connection URL when using the Postgres backend |
+| `MEMORY_NAMESPACE` | `default` | isolates memory for separate workspaces using the same database |
+| `OPEN_COWORK_DATA_DIR` | | override the local application data directory |
 | `GIT_USERNAME`, `GIT_TOKEN`, `GIT_CRED_HOSTS` | | env git auth (own risk), host allow-list |
 | `GIT_SAVE_PLAINTEXT` | `false` | save prompted creds to `.env` instead of keyring |
 | `WATCH_INTERVAL`, `WATCH_DISK_PCT`, `WATCH_MEM_PCT` | `60`, `90`, `90` | watch mode |
@@ -237,7 +294,7 @@ Kubernetes (`kubectl`/`helm`) tools · Terraform plan/apply wrappers · streamin
 
 ## Contributing
 
-PRs welcome. A new tool is one decorated function in `tools/` (auto-loaded); a new provider is one file in `providers/`. Rules: no mocks, every tool runs a real subprocess/API call, route subprocesses through `tools._core.run_cmd`, type hints and docstrings, run `python agent.py --test` before opening a PR.
+PRs welcome. A new tool is one decorated function in `tools/` (auto-loaded); a new provider is one file in `providers/`. Rules: no mocks, every tool runs a real subprocess/API call, route subprocesses through `tools._core.run_cmd`, type hints and docstrings. Run `python agent.py --test` and `pytest` before opening a PR.
 
 ## License
 

@@ -1,8 +1,4 @@
-"""Configuration: loads ``.env`` and exposes a typed, read-only Config.
-
-Secrets are never stored in this object's repr and are never written anywhere.
-Environment variables always win over ``.env`` values.
-"""
+"""Configuration loading and runtime paths for Open Co-Work."""
 from __future__ import annotations
 
 import os
@@ -10,16 +6,38 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / ".open-cowork"
-LOG_DIR = ROOT / "logs"
+APP_DIR = ROOT
+XDG_DATA_HOME = Path(
+    os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
+).expanduser()
+ENV_FILE = ROOT / ".env" if (ROOT / ".env").exists() else Path.cwd() / ".env"
+
+
+def _resolve_data_dir() -> Path:
+    configured = os.environ.get("OPEN_COWORK_DATA_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    if (ROOT / ".git").exists() or (ROOT / ".open-cowork").exists():
+        return ROOT / ".open-cowork"
+    return XDG_DATA_HOME / "open-cowork"
+
+
+DATA_DIR = _resolve_data_dir()
+LOG_DIR = DATA_DIR / "logs"
 AUDIT_LOG = LOG_DIR / "audit.log"
-ENV_FILE = ROOT / ".env"
+
+
+def refresh_paths() -> None:
+    """Re-resolve environment-dependent paths after loading the .env file."""
+    global DATA_DIR, LOG_DIR, AUDIT_LOG
+    DATA_DIR = _resolve_data_dir()
+    LOG_DIR = DATA_DIR / "logs"
+    AUDIT_LOG = LOG_DIR / "audit.log"
 
 DEFAULT_ORDER = "groq,gemini,cerebras,ollama,openrouter"
 
 
 def _parse_env_file(path: Path) -> dict[str, str]:
-    """Minimal KEY=VALUE parser (used when python-dotenv is not installed)."""
     out: dict[str, str] = {}
     try:
         text = path.read_text(encoding="utf-8")
@@ -33,7 +51,7 @@ def _parse_env_file(path: Path) -> dict[str, str]:
             line = line[7:]
         key, _, val = line.partition("=")
         val = val.strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
             val = val[1:-1]
         elif " #" in val:
             val = val.split(" #", 1)[0].rstrip()
@@ -42,15 +60,12 @@ def _parse_env_file(path: Path) -> dict[str, str]:
 
 
 def load_env(path: Path = ENV_FILE) -> bool:
-    """Load ``path`` into ``os.environ`` without overriding existing variables.
-
-    Returns True if the file existed.
-    """
     if not path.exists():
         return False
     for key, val in _parse_env_file(path).items():
         if val != "" and key not in os.environ:
             os.environ[key] = val
+    refresh_paths()
     return True
 
 
@@ -70,13 +85,11 @@ def _float(name: str, default: float) -> float:
 
 def _list(name: str, default: str) -> tuple[str, ...]:
     raw = os.environ.get(name, "").strip() or default
-    return tuple(x.strip().lower() for x in raw.split(",") if x.strip())
+    return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
 
 @dataclass(frozen=True)
 class Config:
-    """Runtime configuration derived from the environment."""
-
     llm_order: tuple[str, ...]
     llm_primary: str
     complexity_routing: bool
@@ -92,13 +105,18 @@ class Config:
     disk_threshold: float
     mem_threshold: float
     watch_interval: float
+    memory_backend: str
+    memory_database_url: str
+    memory_namespace: str
 
-    def __repr__(self) -> str:  # never leak the token
-        return f"Config(order={self.llm_order}, primary={self.llm_primary!r}, ...)"
+    def __repr__(self) -> str:
+        return (
+            f"Config(order={self.llm_order}, primary={self.llm_primary!r}, "
+            f"memory={self.memory_backend!r}, ...)"
+        )
 
 
 def get_config() -> Config:
-    """Build a Config from the current environment."""
     return Config(
         llm_order=_list("LLM_ORDER", DEFAULT_ORDER),
         llm_primary=os.environ.get("LLM_PRIMARY", "").strip().lower(),
@@ -115,4 +133,7 @@ def get_config() -> Config:
         disk_threshold=_float("WATCH_DISK_PCT", 90.0),
         mem_threshold=_float("WATCH_MEM_PCT", 90.0),
         watch_interval=_float("WATCH_INTERVAL", 60.0),
+        memory_backend=os.environ.get("MEMORY_BACKEND", "json").strip().lower() or "json",
+        memory_database_url=os.environ.get("MEMORY_DATABASE_URL", "").strip(),
+        memory_namespace=os.environ.get("MEMORY_NAMESPACE", "").strip(),
     )

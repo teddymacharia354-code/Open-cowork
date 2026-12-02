@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
 
 config.load_env()
+config.refresh_paths()
 
 import offline  # noqa: E402
 import ui  # noqa: E402
@@ -42,7 +43,7 @@ from memory import Memory  # noqa: E402
 from tools import registry  # noqa: E402
 from tools._core import STATE, confirm, result  # noqa: E402
 
-__version__ = "1.0.0"
+__version__ = "0.2.0"
 MAX_ROUNDS = 8
 HISTORY_LIMIT = 24
 PLAN_RE = re.compile(r"^\s*(?:/plan\b|plan\s*[:\-]|make a plan\b|step[- ]by[- ]step plan\b|plan\s+(?:to|for|how)\b)\s*", re.I)
@@ -454,19 +455,24 @@ def main(argv: Optional[list[str]] = None) -> int:
         return run_self_test()
     STATE.dry_run = args.dry_run
     mem = Memory()
-    saved = mem.get("cwd")
-    if saved and os.path.isdir(saved) and os.getcwd() == str(config.ROOT):
-        STATE.cwd = saved  # started from the project dir: resume last workspace
-    os.chdir(STATE.cwd)
-    router = None if args.no_llm else Router()
-    agent = Agent(router, mem, use_llm=not args.no_llm)
-    mem.set("cwd", STATE.cwd)
-    if args.prompt:
-        if router:
-            router.refresh_health()
-        agent.handle(" ".join(args.prompt))
-        return 0
-    return repl(agent)
+    if mem.backend_warning:
+        ui.warn(mem.backend_warning)
+    try:
+        saved = mem.get("cwd")
+        if saved and os.path.isdir(saved) and os.getcwd() == str(config.ROOT):
+            STATE.cwd = saved
+        os.chdir(STATE.cwd)
+        router = None if args.no_llm else Router()
+        agent = Agent(router, mem, use_llm=not args.no_llm)
+        mem.set("cwd", STATE.cwd)
+        if args.prompt:
+            if router:
+                router.refresh_health()
+            agent.handle(" ".join(args.prompt))
+            return 0
+        return repl(agent)
+    finally:
+        mem.close()
 
 
 if __name__ == "__main__":

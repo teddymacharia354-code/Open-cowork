@@ -1,0 +1,22 @@
+services:
+  open-cowork-memory:
+    image: postgres:16-alpine
+    container_name: open-cowork-memory
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: opencowork
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting PostgreSQL}
+      POSTGRES_DB: opencowork
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - open_cowork_memory_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opencowork -d opencowork"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  open_cowork_memory_data:
+    name: open-cowork-memory-data
