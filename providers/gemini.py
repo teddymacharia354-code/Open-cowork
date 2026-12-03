@@ -23,11 +23,16 @@ class _Gemini(OpenAICompat):
         return out
 
 
+# Prefer the currently available Flash-Lite model. Older model IDs can remain
+# discoverable for accounts that still have access, but must not be the defaults.
 _P = _Gemini(
     "gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai",
-    families=("gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash", "flash"),
-    families_complex=("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "flash"),
-    fallback_simple="gemini-2.0-flash", fallback_complex="gemini-2.5-flash",
+    families=("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash",
+              "gemini-1.5-flash", "flash"),
+    families_complex=("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash",
+                      "gemini-1.5-flash", "flash"),
+    fallback_simple="gemini-3.5-flash-lite",
+    fallback_complex="gemini-3.5-flash-lite",
     alt_key_env="GOOGLE_API_KEY",
 )
 export(_P, globals())
