@@ -207,7 +207,7 @@ def run_cmd(
             return result(False, error="Command is empty.", exit_code=2)
         if any(token and all(ch in ";&|<>" for ch in token) for token in parsed) or any(
             marker in cmd_str for marker in ("$(", "`")
-        ) or re.search(r"\\$\\{[^}]+\\}", cmd_str):
+        ) or re.search(r"\$\{[^}]+\}", cmd_str):
             audit(tool, f"{shown} [BLOCKED: shell syntax]", -1)
             return result(False, error="Shell operators, redirections and command substitution are disabled. "
                           "Run one command at a time; use a dedicated tool for pipelines.", exit_code=-1, blocked=True)
