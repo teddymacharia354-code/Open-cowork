@@ -26,17 +26,23 @@ def _protected(p: Path) -> Optional[str]:
     except (OSError, RuntimeError):
         return f"{p} cannot be resolved safely"
     home = Path.home().resolve()
-    broad_user_roots = {Path("/"), Path("/home"), Path("/Users")}
+    multi_user_roots = {Path("/home"), Path("/Users")}
     for root in _PROTECTED:
         try:
             protected_root = root.resolve(strict=False)
         except (OSError, RuntimeError):
             protected_root = root
-        # Broad filesystem and multi-user roots are not recursively protected;
-        # the actual home directory itself is protected, not its projects.
-        if rp == protected_root or (
-            protected_root not in broad_user_roots and protected_root != home and protected_root in rp.parents
-        ):
+        if rp == protected_root:
+            return f"{rp} is a protected directory"
+        if protected_root == Path("/"):
+            continue
+        if protected_root in multi_user_roots:
+            # Allow the current user's project files, but not another user's
+            # home tree (especially important when Open Co-Work runs as root).
+            if protected_root in rp.parents and home not in rp.parents:
+                return f"{rp} is inside another user's home tree ({protected_root})"
+            continue
+        if protected_root != home and protected_root in rp.parents:
             return f"{rp} is inside protected directory {protected_root}"
     return None
 
