@@ -128,7 +128,7 @@ def test_router_hands_multiple_completed_tool_rounds_to_fallback_provider(monkey
     assert received_by_gemini[-1]["role"] == "user"
     assert all(message["role"] != "tool" for message in received_by_gemini)
     assert all("tool_calls" not in message for message in received_by_gemini)
-    transcript = "\\n".join(message.get("content", "") for message in received_by_gemini)
+    transcript = "\n".join(message.get("content", "") for message in received_by_gemini)
     assert "already-executed tool: cat" in transcript
     assert "memory source" in transcript
     assert "already-executed tool: run_command" in transcript
