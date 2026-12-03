@@ -20,9 +20,21 @@ _PROTECTED.add(Path.home())
 
 
 def _protected(p: Path) -> Optional[str]:
-    rp = Path(os.path.realpath(p))
-    if rp in _PROTECTED or p in _PROTECTED:
-        return f"{rp} is a protected system/home directory"
+    """Reject protected roots and every descendant, including symlink escapes."""
+    try:
+        rp = p.expanduser().resolve(strict=False)
+    except (OSError, RuntimeError):
+        return f"{p} cannot be resolved safely"
+    home = Path.home().resolve()
+    for root in _PROTECTED:
+        try:
+            protected_root = root.resolve(strict=False)
+        except (OSError, RuntimeError):
+            protected_root = root
+        # The user's home directory itself is protected, but normal project
+        # files beneath it remain writable. System roots protect descendants.
+        if rp == protected_root or (protected_root != home and protected_root in rp.parents):
+            return f"{rp} is inside protected directory {protected_root}"
     return None
 
 
@@ -112,6 +124,9 @@ def search(pattern: str, path: Optional[str] = None, glob: Optional[str] = None,
 def create_file(path: str, content: str, overwrite: bool = False, executable: bool = False) -> dict[str, Any]:
     """Write a new file."""
     p = resolve_path(path)
+    bad = _protected(p)
+    if bad:
+        return result(False, error=f"Blocked by safety policy: {bad}", exit_code=-1, blocked=True)
     if STATE.dry_run:
         return result(True, output=f"[dry-run] would write {len(content)} bytes to {p}")
     if p.exists() and not overwrite:
@@ -136,6 +151,9 @@ def edit_file(path: str, old_text: Optional[str] = None, new_text: Optional[str]
               content: Optional[str] = None, replace_all: bool = False) -> dict[str, Any]:
     """Edit with backup and a unified diff in the result."""
     p = resolve_path(path)
+    bad = _protected(p)
+    if bad:
+        return result(False, error=f"Blocked by safety policy: {bad}", exit_code=-1, blocked=True)
     try:
         before = p.read_text(encoding="utf-8")
     except OSError as e:
@@ -191,9 +209,11 @@ def delete_path(path: str, recursive: bool = False) -> dict[str, Any]:
 
 def _two(tool_name: str, op: Any, src: str, dst: str, verb: str) -> dict[str, Any]:
     s, d = resolve_path(src), resolve_path(dst)
-    bad = _protected(s)
-    if bad and tool_name == "move_path":
-        return result(False, error=f"Blocked by safety policy: {bad}", exit_code=-1, blocked=True)
+    bad_src, bad_dst = _protected(s), _protected(d)
+    if bad_src:
+        return result(False, error=f"Blocked source: {bad_src}", exit_code=-1, blocked=True)
+    if bad_dst:
+        return result(False, error=f"Blocked destination: {bad_dst}", exit_code=-1, blocked=True)
     if not s.exists():
         return result(False, error=f"{s} does not exist", exit_code=1)
     if STATE.dry_run:
