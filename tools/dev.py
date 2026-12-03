@@ -13,8 +13,8 @@ from tools._core import STATE, audit, confirm, have, missing_binary, resolve_pat
 from tools.registry import tool
 
 
-@tool("run_command", "Run a shell command (hard-blocked if dangerous, confirmation for destructive ones). "
-      "Use when no dedicated tool exists.",
+@tool("run_command", "Run one command without a shell (hard-blocked if dangerous; destructive commands require confirmation). "
+      "Shell operators, pipes and redirections are disabled; use dedicated tools instead.",
       {"command": ("string", "Shell command"), "cwd": ("string", "Working directory"),
        "timeout": ("integer", "Seconds (default 120)")}, required=["command"], category="dev", destructive=True)
 def run_command(command: str, cwd: Optional[str] = None, timeout: int = 120) -> dict[str, Any]:
