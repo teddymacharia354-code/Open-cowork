@@ -7,8 +7,8 @@ A provider module only has to expose ``PROVIDER_NAME``, ``ENV_KEY`` and
 
 Normalised response from ``call``::
 
-    {"content": str, "tool_calls": [{"id", "name", "arguments": dict}],
-     "model": str, "provider": str}
+    {"content": str, "tool_calls": [{"id", "name", "arguments": dict,
+     "extra_content"?: dict}], "model": str, "provider": str}
 """
 from __future__ import annotations
 
@@ -110,8 +110,93 @@ def parse_openai_response(data: dict[str, Any], model: str, provider: str) -> di
                 args = json.loads(raw) if raw else {}
             except (ValueError, TypeError):
                 args = {"__parse_error__": str(raw)}
-        calls.append({"id": tc.get("id") or f"call_{i}", "name": fn.get("name", ""), "arguments": args})
+        call = {"id": tc.get("id") or f"call_{i}", "name": fn.get("name", ""), "arguments": args}
+        # Gemini 3 requires provider metadata such as google.thought_signature to
+        # be returned with the matching assistant tool call on the next request.
+        if "extra_content" in tc:
+            call["extra_content"] = tc["extra_content"]
+        calls.append(call)
     return {"content": content, "tool_calls": calls, "model": model, "provider": provider}
+
+
+def to_openai_tool_calls(calls: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rebuild assistant tool calls without dropping provider-specific metadata."""
+    out = []
+    for call in calls:
+        item = {
+            "id": call["id"],
+            "type": "function",
+            "function": {
+                "name": call["name"],
+                "arguments": json.dumps(call["arguments"]),
+            },
+        }
+        if "extra_content" in call:
+            item["extra_content"] = call["extra_content"]
+        out.append(item)
+    return out
+
+
+def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> list[dict[str, Any]]:
+    """Adapt tool history safely when failover crosses provider boundaries.
+
+    Preserve native calls (including Gemini thought signatures) when the same
+    provider continues. For cross-provider history, replace each completed
+    assistant-tool/tool-result pair with a user-side transcript. This avoids
+    forwarding incompatible call metadata or replaying already-run tools.
+    """
+    out: list[dict[str, Any]] = []
+    pending_names: dict[str, str] = {}
+    handoff: list[str] = []
+
+    def flush_handoff() -> None:
+        if handoff:
+            out.append({
+                "role": "user",
+                "content": "Work already completed by Open Co-Work before provider failover:\n"
+                           + "\n".join(handoff)
+                           + "\nTreat these as completed actions; do not repeat them. "
+                             "Use their results as context for the user's request.",
+            })
+            handoff.clear()
+
+    for original in messages:
+        message = dict(original)
+        role = message.get("role")
+        calls = message.get("tool_calls") or []
+        source = message.pop("_provider", None)
+
+        if role == "assistant" and calls and source != provider:
+            if message.get("content"):
+                handoff.append("Assistant note: " + str(message["content"]))
+            for call in calls:
+                fn = call.get("function") or {}
+                name = fn.get("name") or call.get("name") or "unknown"
+                raw_args = fn.get("arguments", call.get("arguments", {}))
+                try:
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except (ValueError, TypeError):
+                    args = raw_args
+                call_id = call.get("id", "")
+                pending_names[call_id] = name
+                handoff.append(
+                    f"already-executed tool: {name}({json.dumps(args, ensure_ascii=False)})"
+                )
+            continue
+
+        if role == "tool" and message.get("tool_call_id") in pending_names:
+            call_id = message.get("tool_call_id")
+            name = message.get("name") or pending_names.pop(call_id, "tool")
+            handoff.append(
+                f"Result from already-executed tool {name}:\n{message.get('content', '')}"
+            )
+            continue
+
+        flush_handoff()
+        out.append(message)
+
+    flush_handoff()
+    return out
 
 
 def to_openai_tools(tools: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:

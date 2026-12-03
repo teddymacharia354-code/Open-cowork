@@ -40,6 +40,7 @@ import offline  # noqa: E402
 import ui  # noqa: E402
 from llm import AllProvidersFailed, Router, classify  # noqa: E402
 from memory import Memory  # noqa: E402
+from providers.base import to_openai_tool_calls  # noqa: E402
 from tools import registry  # noqa: E402
 from tools._core import STATE, confirm, result  # noqa: E402
 
@@ -141,16 +142,18 @@ class Agent:
                 else:
                     ui.error("No LLM could answer: " + "; ".join(f"{p}: {r}" for p, r in e.attempts)[:400])
                 self.messages.pop() if self.messages and self.messages[-1]["role"] == "user" else None
-                return self.offline_turn(text, after_failure=True)
+                ui.warn("The configured providers could not complete this request. "
+                        "No offline tools were run. Retry shortly or switch providers with /model.")
+                return
             calls = resp["tool_calls"]
             if not calls:
                 if resp["content"]:
                     print("\n" + resp["content"] + "\n")
                 self.messages.append({"role": "assistant", "content": resp["content"]})
                 return
-            self.messages.append({"role": "assistant", "content": resp["content"] or "", "tool_calls": [
-                {"id": c["id"], "type": "function",
-                 "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}} for c in calls]})
+            self.messages.append({"role": "assistant", "content": resp["content"] or "",
+                                  "tool_calls": to_openai_tool_calls(calls),
+                                  "_provider": resp.get("provider")})
             if resp["content"]:
                 ui.dim(resp["content"])
             for c in calls:
