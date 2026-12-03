@@ -138,15 +138,28 @@ def to_openai_tool_calls(calls: Sequence[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> list[dict[str, Any]]:
-    """Adapt tool history when failover crosses provider boundaries.
+    """Adapt tool history safely when failover crosses provider boundaries.
 
-    Same-provider tool calls retain their original metadata (notably Gemini
-    thought signatures). Calls authored by another provider, or legacy calls
-    with unknown provenance, become an assistant-side execution transcript.
-    Tool results are retained as context, never replayed as executable calls.
+    Preserve native calls (including Gemini thought signatures) when the same
+    provider continues. For cross-provider history, replace each completed
+    assistant-tool/tool-result pair with a user-side transcript. This avoids
+    forwarding incompatible call metadata or replaying already-run tools.
     """
     out: list[dict[str, Any]] = []
     pending_names: dict[str, str] = {}
+    handoff: list[str] = []
+
+    def flush_handoff() -> None:
+        if handoff:
+            out.append({
+                "role": "user",
+                "content": "Work already completed by Open Co-Work before provider failover:\\n"
+                           + "\\n".join(handoff)
+                           + "\\nTreat these as completed actions; do not repeat them. "
+                             "Use their results as context for the user's request.",
+            })
+            handoff.clear()
+
     for original in messages:
         message = dict(original)
         role = message.get("role")
@@ -154,11 +167,8 @@ def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> 
         source = message.pop("_provider", None)
 
         if role == "assistant" and calls and source != provider:
-            parts = []
             if message.get("content"):
-                parts.append(str(message["content"]))
-            parts.append("Previous tool calls below were already executed by Open Co-Work. "
-                         "Do not execute them again; use their results as context.")
+                handoff.append("Assistant note: " + str(message["content"]))
             for call in calls:
                 fn = call.get("function") or {}
                 name = fn.get("name") or call.get("name") or "unknown"
@@ -169,20 +179,23 @@ def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> 
                     args = raw_args
                 call_id = call.get("id", "")
                 pending_names[call_id] = name
-                parts.append(f"Already-executed tool: {name}({json.dumps(args, ensure_ascii=False)})")
-            out.append({"role": "assistant", "content": "\n".join(parts)})
+                handoff.append(
+                    f"Already-executed tool: {name}({json.dumps(args, ensure_ascii=False)})"
+                )
             continue
 
-        if role == "tool":
-            call_id = message.get("tool_call_id", "")
-            if call_id in pending_names:
-                name = message.get("name") or pending_names.pop(call_id, "tool")
-                out.append({"role": "assistant", "content":
-                            f"Result from already-executed tool {name}:\n{message.get('content', '')}"})
-                continue
+        if role == "tool" and message.get("tool_call_id") in pending_names:
+            call_id = message.get("tool_call_id")
+            name = message.get("name") or pending_names.pop(call_id, "tool")
+            handoff.append(
+                f"Result from already-executed tool {name}:\\n{message.get('content', '')}"
+            )
+            continue
 
-        message.pop("_provider", None)
+        flush_handoff()
         out.append(message)
+
+    flush_handoff()
     return out
 
 
