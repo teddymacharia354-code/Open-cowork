@@ -137,6 +137,55 @@ def to_openai_tool_calls(calls: Sequence[dict[str, Any]]) -> list[dict[str, Any]
     return out
 
 
+def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> list[dict[str, Any]]:
+    """Adapt tool history when failover crosses provider boundaries.
+
+    Same-provider tool calls retain their original metadata (notably Gemini
+    thought signatures). Calls authored by another provider, or legacy calls
+    with unknown provenance, become an assistant-side execution transcript.
+    Tool results are retained as context, never replayed as executable calls.
+    """
+    out: list[dict[str, Any]] = []
+    pending_names: dict[str, str] = {}
+    for original in messages:
+        message = dict(original)
+        role = message.get("role")
+        calls = message.get("tool_calls") or []
+        source = message.pop("_provider", None)
+
+        if role == "assistant" and calls and source != provider:
+            parts = []
+            if message.get("content"):
+                parts.append(str(message["content"]))
+            parts.append("Previous tool calls below were already executed by Open Co-Work. "
+                         "Do not execute them again; use their results as context.")
+            for call in calls:
+                fn = call.get("function") or {}
+                name = fn.get("name") or call.get("name") or "unknown"
+                raw_args = fn.get("arguments", call.get("arguments", {}))
+                try:
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except (ValueError, TypeError):
+                    args = raw_args
+                call_id = call.get("id", "")
+                pending_names[call_id] = name
+                parts.append(f"Already-executed tool: {name}({json.dumps(args, ensure_ascii=False)})")
+            out.append({"role": "assistant", "content": "\n".join(parts)})
+            continue
+
+        if role == "tool":
+            call_id = message.get("tool_call_id", "")
+            name = message.get("name") or pending_names.get(call_id, "tool")
+            if any(m.get("role") == "assistant" and m.get("tool_calls") for m in messages):
+                out.append({"role": "assistant", "content":
+                            f"Result from already-executed tool {name}:\n{message.get('content', '')}"})
+                continue
+
+        message.pop("_provider", None)
+        out.append(message)
+    return out
+
+
 def to_openai_tools(tools: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:
     """Wrap raw function schemas in the OpenAI ``tools`` envelope."""
     if not tools:
