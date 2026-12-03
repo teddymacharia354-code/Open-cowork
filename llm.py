@@ -27,7 +27,7 @@ from typing import Any, Callable, Optional, Sequence
 import providers
 import ui
 from config import get_config
-from providers.base import ProviderError
+from providers.base import ProviderError, messages_for_provider
 
 
 class AllProvidersFailed(Exception):
@@ -256,7 +256,8 @@ class Router:
                 tries += 1
                 t0 = time.time()
                 try:
-                    resp = self._call_with_deadline(info, messages, tools, complexity)
+                    provider_messages = messages_for_provider(messages, name)
+                    resp = self._call_with_deadline(info, provider_messages, tools, complexity)
                 except ProviderError as e:
                     reason = str(e.status or e.kind)
                     self.last_error[name] = f"{e.status or e.kind}: {e}"[:160]
