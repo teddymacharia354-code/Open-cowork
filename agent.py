@@ -150,7 +150,8 @@ class Agent:
                 self.messages.append({"role": "assistant", "content": resp["content"]})
                 return
             self.messages.append({"role": "assistant", "content": resp["content"] or "",
-                                  "tool_calls": to_openai_tool_calls(calls)})
+                                  "tool_calls": to_openai_tool_calls(calls),
+                                  "_provider": resp.get("provider")})
             if resp["content"]:
                 ui.dim(resp["content"])
             for c in calls:
