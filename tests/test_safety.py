@@ -87,3 +87,10 @@ def test_symlink_into_protected_tree_is_blocked(tmp_path):
     except OSError:
         pytest.skip("symlink creation unavailable")
     assert files._protected(link / "hosts")
+
+def test_other_users_home_directories_are_protected():
+    home = Path.home().resolve()
+    other_home = Path("/home/other-user/.ssh/authorized_keys")
+    if home == Path("/home/other-user"):
+        pytest.skip("test path is the current user's home")
+    assert files._protected(other_home)
