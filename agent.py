@@ -142,7 +142,9 @@ class Agent:
                 else:
                     ui.error("No LLM could answer: " + "; ".join(f"{p}: {r}" for p, r in e.attempts)[:400])
                 self.messages.pop() if self.messages and self.messages[-1]["role"] == "user" else None
-                return self.offline_turn(text, after_failure=True)
+                ui.warn("The configured providers could not complete this request. "
+                        "No offline tools were run. Retry shortly or switch providers with /model.")
+                return
             calls = resp["tool_calls"]
             if not calls:
                 if resp["content"]:
