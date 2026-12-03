@@ -26,14 +26,17 @@ def _protected(p: Path) -> Optional[str]:
     except (OSError, RuntimeError):
         return f"{p} cannot be resolved safely"
     home = Path.home().resolve()
+    broad_user_roots = {Path("/"), Path("/home"), Path("/Users")}
     for root in _PROTECTED:
         try:
             protected_root = root.resolve(strict=False)
         except (OSError, RuntimeError):
             protected_root = root
-        # The user's home directory itself is protected, but normal project
-        # files beneath it remain writable. System roots protect descendants.
-        if rp == protected_root or (protected_root != home and protected_root in rp.parents):
+        # Broad filesystem and multi-user roots are not recursively protected;
+        # the actual home directory itself is protected, not its projects.
+        if rp == protected_root or (
+            protected_root not in broad_user_roots and protected_root != home and protected_root in rp.parents
+        ):
             return f"{rp} is inside protected directory {protected_root}"
     return None
 
