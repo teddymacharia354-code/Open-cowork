@@ -246,6 +246,43 @@ def aws_rds_list(region: Optional[str] = None) -> dict[str, Any]:
     return result(True, output="\n".join(rows) or "No RDS instances found.", count=len(rows))
 
 
+@tool("aws_ebs_snapshots", "List EBS snapshots owned by this account, including state, size and source volume.",
+      _REGION, category="cloud")
+def aws_ebs_snapshots(region: Optional[str] = None) -> dict[str, Any]:
+    """Read-only inventory of account-owned EBS snapshots."""
+    res = _aws("ec2", "describe_snapshots", "describe-snapshots",
+               {"OwnerIds": ["self"]}, ["--owner-ids", "self"], region, tool_name="aws_ebs_snapshots")
+    if _fail(res):
+        return res
+    rows = []
+    for snap in res["data"].get("Snapshots", []):
+        rows.append(
+            f"{snap.get('SnapshotId', '-')}  {snap.get('State', '-'):10} "
+            f"{snap.get('VolumeSize', 0):>5} GiB  volume={snap.get('VolumeId', '-')}  "
+            f"started={str(snap.get('StartTime', '-'))[:19]}"
+        )
+    return result(True, output="\n".join(rows) or "No account-owned EBS snapshots found.", count=len(rows))
+
+
+@tool("aws_nat_gateways", "List NAT gateways and their state, subnet and public IP allocations.",
+      _REGION, category="cloud")
+def aws_nat_gateways(region: Optional[str] = None) -> dict[str, Any]:
+    """Read-only NAT gateway inventory; useful when reviewing recurring network costs."""
+    res = _aws("ec2", "describe_nat_gateways", "describe-nat-gateways", {}, [], region,
+               tool_name="aws_nat_gateways")
+    if _fail(res):
+        return res
+    rows = []
+    for nat in res["data"].get("NatGateways", []):
+        ips = [a.get("PublicIp", "-") for a in nat.get("NatGatewayAddresses", [])]
+        rows.append(
+            f"{nat.get('NatGatewayId', '-')}  {nat.get('State', '-'):12} "
+            f"subnet={nat.get('SubnetId', '-')}  vpc={nat.get('VpcId', '-')}  "
+            f"public_ip={','.join(ips) or '-'}"
+        )
+    return result(True, output="\n".join(rows) or "No NAT gateways found.", count=len(rows))
+
+
 @tool("aws_logs_tail", "Fetch recent CloudWatch log events from a log group.",
       {**_REGION, "log_group": ("string", "Log group name"), "minutes": ("integer", "Look back N minutes (default 15)"),
        "filter": ("string", "CloudWatch filter pattern")}, required=["log_group"], category="cloud")
