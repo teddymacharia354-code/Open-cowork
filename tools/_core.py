@@ -194,7 +194,7 @@ def run_cmd(
     # Never hand user/model-provided text to a shell. Parse shell-style input
     # into argv and reject control operators, substitutions and redirections.
     # Quoted literal characters remain ordinary arguments.
-    argv: Optional[list[str]]] = None
+    argv: Optional[list[str]] = None
     if shell:
         try:
             lexer = shlex.shlex(cmd_str, posix=True, punctuation_chars=";&|<>")
