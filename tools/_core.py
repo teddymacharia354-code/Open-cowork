@@ -191,6 +191,30 @@ def run_cmd(
     cmd_str = cmd if isinstance(cmd, str) else shlex.join(str(c) for c in cmd)
     shown = redact(cmd_str)
 
+    # Never hand user/model-provided text to a shell. Parse shell-style input
+    # into argv and reject control operators, substitutions and redirections.
+    # Quoted literal characters remain ordinary arguments.
+    argv: Optional[list[str]] = None
+    if shell:
+        try:
+            lexer = shlex.shlex(cmd_str, posix=True, punctuation_chars=";&|<>")
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            parsed = list(lexer)
+        except ValueError as exc:
+            return result(False, error=f"Invalid command quoting: {exc}", exit_code=2, blocked=True)
+        if not parsed:
+            return result(False, error="Command is empty.", exit_code=2)
+        if any(token and all(ch in ";&|<>" for ch in token) for token in parsed) or any(
+            marker in cmd_str for marker in ("$(", "`")
+        ) or re.search(r"\$\{[^}]+\}", cmd_str):
+            audit(tool, f"{shown} [BLOCKED: shell syntax]", -1)
+            return result(False, error="Shell operators, redirections and command substitution are disabled. "
+                          "Run one command at a time; use a dedicated tool for pipelines.", exit_code=-1, blocked=True)
+        argv = parsed
+    else:
+        argv = list(map(str, cmd)) if isinstance(cmd, (list, tuple)) else shlex.split(cmd_str)
+
     why = check_blocked(cmd_str)
     if why:
         audit(tool, f"{shown} [BLOCKED: {why}]", -1)
@@ -206,9 +230,9 @@ def run_cmd(
     if not os.path.isdir(workdir):
         return result(False, error=f"Directory does not exist: {workdir}", exit_code=2)
 
-    if not shell and isinstance(cmd, (list, tuple)) and not shutil.which(str(cmd[0])):
+    if argv and not shutil.which(str(argv[0])):
         audit(tool, shown, 127)
-        return missing_binary(str(cmd[0]))
+        return missing_binary(str(argv[0]))
 
     label = is_destructive(cmd_str)
     if label and not confirmed:
@@ -222,8 +246,8 @@ def run_cmd(
     full_env = {**os.environ, **(env or {})}
     try:
         proc = subprocess.run(
-            cmd_str if shell else list(map(str, cmd)),
-            cwd=workdir, env=full_env, shell=shell, input=input_text,
+            argv,
+            cwd=workdir, env=full_env, shell=False, input=input_text,
             stdin=None if input_text is not None else subprocess.DEVNULL,
             capture_output=True, text=True, timeout=timeout, errors="replace",
         )

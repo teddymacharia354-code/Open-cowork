@@ -207,6 +207,82 @@ def aws_ebs(region: Optional[str] = None) -> dict[str, Any]:
     return result(True, output="\n".join(lines))
 
 
+@tool("aws_eip", "Audit Elastic IP addresses and flag allocations not associated with an instance.",
+      _REGION, category="cloud")
+def aws_eip(region: Optional[str] = None) -> dict[str, Any]:
+    """List Elastic IP allocations and identify unattached addresses."""
+    res = _aws("ec2", "describe_addresses", "describe-addresses", {}, [], region, tool_name="aws_eip")
+    if _fail(res):
+        return res
+    rows, unattached = [], 0
+    for address in res["data"].get("Addresses", []):
+        attached = bool(address.get("AssociationId") or address.get("InstanceId") or address.get("NetworkInterfaceId"))
+        if not attached:
+            unattached += 1
+        rows.append(
+            f"{address.get('AllocationId', '-')}  {address.get('PublicIp', '-'):>15}  "
+            f"{'attached' if attached else 'UNATTACHED'}  instance={address.get('InstanceId', '-')}"
+        )
+    rows.append(f"\n{len(rows)} Elastic IP(s); {unattached} unattached allocation(s).")
+    return result(True, output="\n".join(rows), count=len(rows) - 1, unattached=unattached)
+
+
+@tool("aws_rds_list", "List RDS database instances with engine, status, size and public-access flag.",
+      _REGION, category="cloud")
+def aws_rds_list(region: Optional[str] = None) -> dict[str, Any]:
+    """Read-only RDS inventory; does not expose passwords or connection secrets."""
+    res = _aws("rds", "describe_db_instances", "describe-db-instances", {}, [], region,
+               tool_name="aws_rds_list")
+    if _fail(res):
+        return res
+    rows = []
+    for db in res["data"].get("DBInstances", []):
+        rows.append(
+            f"{db.get('DBInstanceIdentifier', '-'):24} {db.get('Engine', '-'):16} "
+            f"{db.get('DBInstanceClass', '-'):18} {db.get('DBInstanceStatus', '-'):12} "
+            f"storage={db.get('AllocatedStorage', '-')}GiB public={db.get('PubliclyAccessible', False)} "
+            f"multi_az={db.get('MultiAZ', False)}"
+        )
+    return result(True, output="\n".join(rows) or "No RDS instances found.", count=len(rows))
+
+
+@tool("aws_ebs_snapshots", "List EBS snapshots owned by this account, including state, size and source volume.",
+      _REGION, category="cloud")
+def aws_ebs_snapshots(region: Optional[str] = None) -> dict[str, Any]:
+    """Read-only inventory of account-owned EBS snapshots."""
+    res = _aws("ec2", "describe_snapshots", "describe-snapshots",
+               {"OwnerIds": ["self"]}, ["--owner-ids", "self"], region, tool_name="aws_ebs_snapshots")
+    if _fail(res):
+        return res
+    rows = []
+    for snap in res["data"].get("Snapshots", []):
+        rows.append(
+            f"{snap.get('SnapshotId', '-')}  {snap.get('State', '-'):10} "
+            f"{snap.get('VolumeSize', 0):>5} GiB  volume={snap.get('VolumeId', '-')}  "
+            f"started={str(snap.get('StartTime', '-'))[:19]}"
+        )
+    return result(True, output="\n".join(rows) or "No account-owned EBS snapshots found.", count=len(rows))
+
+
+@tool("aws_nat_gateways", "List NAT gateways and their state, subnet and public IP allocations.",
+      _REGION, category="cloud")
+def aws_nat_gateways(region: Optional[str] = None) -> dict[str, Any]:
+    """Read-only NAT gateway inventory; useful when reviewing recurring network costs."""
+    res = _aws("ec2", "describe_nat_gateways", "describe-nat-gateways", {}, [], region,
+               tool_name="aws_nat_gateways")
+    if _fail(res):
+        return res
+    rows = []
+    for nat in res["data"].get("NatGateways", []):
+        ips = [a.get("PublicIp", "-") for a in nat.get("NatGatewayAddresses", [])]
+        rows.append(
+            f"{nat.get('NatGatewayId', '-')}  {nat.get('State', '-'):12} "
+            f"subnet={nat.get('SubnetId', '-')}  vpc={nat.get('VpcId', '-')}  "
+            f"public_ip={','.join(ips) or '-'}"
+        )
+    return result(True, output="\n".join(rows) or "No NAT gateways found.", count=len(rows))
+
+
 @tool("aws_logs_tail", "Fetch recent CloudWatch log events from a log group.",
       {**_REGION, "log_group": ("string", "Log group name"), "minutes": ("integer", "Look back N minutes (default 15)"),
        "filter": ("string", "CloudWatch filter pattern")}, required=["log_group"], category="cloud")

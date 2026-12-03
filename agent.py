@@ -395,8 +395,12 @@ def startup_banner(agent: Agent) -> None:
         ui.warn("LLM disabled: offline mode (direct commands, /tool, intent matcher).")
     else:
         if not r.order():
-            ui.warn("No LLM configured. Running in offline mode. Options: install Ollama (free, local) or add a free\n"
-                    "  key (GROQ_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY...) to .env. See /providers.")
+            ui.warn(
+                "No AI provider is configured. Open Co-Work is still usable for direct commands and /tool calls.\n"
+                "  To enable natural-language tool use: copy .env.example to .env, add one provider API key,\n"
+                "  then restart and run /providers. For local AI, install Ollama and pull a supported model.\n"
+                "  Setup guide: docs/INSTALLATION.md"
+            )
         else:
             r.refresh_health()
             up = [n for n in r.order() if r.health.get(n)]
