@@ -178,7 +178,7 @@ def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> 
             if call_id in pending_names:
                 name = message.get("name") or pending_names.pop(call_id, "tool")
                 out.append({"role": "assistant", "content":
-                            f"Result from already-executed tool {name}:\\n{message.get('content', '')}"})
+                            f"Result from already-executed tool {name}:\n{message.get('content', '')}"})
                 continue
 
         message.pop("_provider", None)
