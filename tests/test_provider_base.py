@@ -61,23 +61,30 @@ def test_same_provider_keeps_native_tool_call_and_gemini_signature():
     assert "_provider" not in result[0]
 
 
-def test_cross_provider_tool_history_becomes_context_not_executable_calls():
+def test_cross_provider_tool_history_becomes_user_context_not_executable_calls():
     messages = [
+        {"role": "user", "content": "Read memory.py and explain it."},
         {"role": "assistant", "_provider": "groq", "content": "",
          "tool_calls": [{
              "id": "call_g", "type": "function",
              "function": {"name": "cat", "arguments": '{"path": "memory.py"}'},
          }]},
         {"role": "tool", "tool_call_id": "call_g", "name": "cat", "content": "actual file contents"},
-        {"role": "assistant", "content": "Here is the explanation."},
+        {"role": "assistant", "_provider": "groq", "content": "",
+         "tool_calls": [{
+             "id": "call_cmd", "type": "function",
+             "function": {"name": "run_command", "arguments": '{"command": "sed -n 1,10p memory.py"}'},
+         }]},
+        {"role": "tool", "tool_call_id": "call_cmd", "name": "run_command", "content": "command output"},
     ]
 
     result = messages_for_provider(messages, "gemini")
 
     assert all("tool_calls" not in message for message in result)
     assert all(message["role"] != "tool" for message in result)
-    transcript = "\n".join(message.get("content", "") for message in result)
-    assert "already executed" in transcript
-    assert "cat" in transcript
+    assert result[-1]["role"] == "user"
+    transcript = "\\n".join(message.get("content", "") for message in result)
+    assert "already-executed tool: cat" in transcript
     assert "actual file contents" in transcript
-    assert result[-1]["content"] == "Here is the explanation."
+    assert "already-executed tool: run_command" in transcript
+    assert "command output" in transcript
