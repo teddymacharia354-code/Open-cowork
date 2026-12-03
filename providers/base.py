@@ -180,7 +180,7 @@ def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> 
                 call_id = call.get("id", "")
                 pending_names[call_id] = name
                 handoff.append(
-                    f"Already-executed tool: {name}({json.dumps(args, ensure_ascii=False)})"
+                    f"already-executed tool: {name}({json.dumps(args, ensure_ascii=False)})"
                 )
             continue
 
