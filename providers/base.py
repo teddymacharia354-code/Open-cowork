@@ -153,9 +153,9 @@ def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> 
         if handoff:
             out.append({
                 "role": "user",
-                "content": "Work already completed by Open Co-Work before provider failover:\\n"
-                           + "\\n".join(handoff)
-                           + "\\nTreat these as completed actions; do not repeat them. "
+                "content": "Work already completed by Open Co-Work before provider failover:\n"
+                           + "\n".join(handoff)
+                           + "\nTreat these as completed actions; do not repeat them. "
                              "Use their results as context for the user's request.",
             })
             handoff.clear()
@@ -188,7 +188,7 @@ def messages_for_provider(messages: Sequence[dict[str, Any]], provider: str) -> 
             call_id = message.get("tool_call_id")
             name = message.get("name") or pending_names.pop(call_id, "tool")
             handoff.append(
-                f"Result from already-executed tool {name}:\\n{message.get('content', '')}"
+                f"Result from already-executed tool {name}:\n{message.get('content', '')}"
             )
             continue
 
