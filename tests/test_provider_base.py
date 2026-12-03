@@ -83,7 +83,7 @@ def test_cross_provider_tool_history_becomes_user_context_not_executable_calls()
     assert all("tool_calls" not in message for message in result)
     assert all(message["role"] != "tool" for message in result)
     assert result[-1]["role"] == "user"
-    transcript = "\\n".join(message.get("content", "") for message in result)
+    transcript = "\n".join(message.get("content", "") for message in result)
     assert "already-executed tool: cat" in transcript
     assert "actual file contents" in transcript
     assert "already-executed tool: run_command" in transcript
